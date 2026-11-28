@@ -122,6 +122,41 @@ def battery_status():
         speak(f"Your laptop battery is at {percentage} percent.")
 
 
+def system_status():
+    cpu_usage = psutil.cpu_percent(interval=1)
+    memory = psutil.virtual_memory()
+    disk = psutil.disk_usage("C:\\")
+    battery = psutil.sensors_battery()
+
+    free_gb = disk.free / (1024 ** 3)
+
+    print("\n----- SYSTEM STATUS -----")
+    print(f"CPU Usage: {cpu_usage}%")
+    print(f"RAM Usage: {memory.percent}%")
+    print(f"C Drive Free: {free_gb:.1f} GB")
+
+    if battery is not None:
+        print(f"Battery: {battery.percent}%")
+        if battery.power_plugged:
+            print("Power: Plugged in")
+        else:
+            print("Power: Not plugged in")
+    else:
+        print("Battery: Not detected")
+
+    speak(
+        f"System status. CPU usage is {cpu_usage} percent. "
+        f"Memory usage is {memory.percent} percent. "
+        f"Your C drive has {free_gb:.1f} gigabytes free."
+    )
+
+    if battery is not None:
+        if battery.power_plugged:
+            speak(f"Battery is at {battery.percent} percent and the laptop is plugged in.")
+        else:
+            speak(f"Battery is at {battery.percent} percent and the laptop is not plugged in.")
+
+
 # INTRODUCTION
 def introduce_jarvis():
     print("=" * 45)
@@ -522,6 +557,9 @@ def process_command(command):
         "c drive space"
     ]:
         check_disk_space()
+
+    elif command in ["system status", "check system status", "computer status"]:
+        system_status()
 
     # UNKNOWN COMMAND
     # SYSTEM VOLUME CONTROL
