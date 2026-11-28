@@ -266,6 +266,17 @@ def take_screenshot():
 
 pending_power_action = None
 
+def check_cpu_usage():
+    cpu_usage = psutil.cpu_percent(interval=1)
+    speak(f"Your CPU usage is {cpu_usage} percent.")
+    print(f"CPU Usage: {cpu_usage}%")
+
+def check_memory_usage():
+    memory = psutil.virtual_memory()
+    memory_used = memory.percent
+    speak(f"Your memory usage is {memory_used} percent.")
+    print(f"Memory Usage: {memory_used}%")
+
 def process_command(command):
 
     global pending_power_action
@@ -408,6 +419,8 @@ def process_command(command):
         print("Decrease brightness")
         print("Check brightness")
         print("Set brightness to 50 percent")
+        print("Check CPU usage")
+        print("Check RAM / memory usage")
 
     # EXIT
     elif command in ["exit", "quit", "shutdown jarvis", "stop"]:
@@ -462,6 +475,28 @@ def process_command(command):
     # BATTERY STATUS
     elif command in ["battery", "battery status", "check battery", "how much battery is left"]:
         battery_status()
+
+        # CPU USAGE
+    elif command in [
+        "cpu usage",
+        "check cpu",
+        "check cpu usage",
+        "cpu status",
+        "how much cpu is being used"
+    ]:
+        check_cpu_usage()
+
+        # MEMORY / RAM USAGE
+    elif command in [
+        "memory usage",
+        "check memory",
+        "check memory usage",
+        "ram usage",
+        "check ram",
+        "check ram usage",
+        "memory status"
+    ]:
+        check_memory_usage()
 
     # UNKNOWN COMMAND
     # SYSTEM VOLUME CONTROL
