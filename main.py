@@ -157,6 +157,36 @@ def system_status():
             speak(f"Battery is at {battery.percent} percent and the laptop is not plugged in.")
 
 
+def check_running_apps():
+    running_processes = []
+
+    for process in psutil.process_iter(["name", "memory_info"]):
+        try:
+            name = process.info["name"]
+            memory_info = process.info["memory_info"]
+
+            if name and memory_info:
+                memory_mb = memory_info.rss / (1024 ** 2)
+                running_processes.append((name, memory_mb))
+
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    running_processes.sort(key=lambda item: item[1], reverse=True)
+    top_processes = running_processes[:10]
+
+    print("\n----- TOP RUNNING PROCESSES -----")
+
+    for name, memory_mb in top_processes:
+        print(f"{name} — {memory_mb:.1f} MB")
+
+    if top_processes:
+        app_names = [name for name, _ in top_processes[:3]]
+        speak("Here are some of the apps using the most memory: " + ", ".join(app_names))
+    else:
+        speak("Sorry, I couldn't retrieve the running processes.")
+
+
 # INTRODUCTION
 def introduce_jarvis():
     print("=" * 45)
@@ -560,6 +590,9 @@ def process_command(command):
 
     elif command in ["system status", "check system status", "computer status"]:
         system_status()
+
+    elif command in ["what's running", "what is running", "show running apps", "check running apps"]:
+        check_running_apps()
 
     # UNKNOWN COMMAND
     # SYSTEM VOLUME CONTROL
