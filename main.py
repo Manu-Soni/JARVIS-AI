@@ -277,6 +277,19 @@ def check_memory_usage():
     speak(f"Your memory usage is {memory_used} percent.")
     print(f"Memory Usage: {memory_used}%")
 
+def check_disk_space():
+    disk = psutil.disk_usage("C:\\")
+
+    total_gb = disk.total / (1024 ** 3)
+    used_gb = disk.used / (1024 ** 3)
+    free_gb = disk.free / (1024 ** 3)
+
+    speak(f"Your C drive has {free_gb:.1f} gigabytes free.")
+    print(f"C Drive Total: {total_gb:.1f} GB")
+    print(f"C Drive Used: {used_gb:.1f} GB")
+    print(f"C Drive Free: {free_gb:.1f} GB")
+    print(f"Disk Usage: {disk.percent}%")
+
 def process_command(command):
 
     global pending_power_action
@@ -421,6 +434,7 @@ def process_command(command):
         print("Set brightness to 50 percent")
         print("Check CPU usage")
         print("Check RAM / memory usage")
+        print("Check disk space / storage")
 
     # EXIT
     elif command in ["exit", "quit", "shutdown jarvis", "stop"]:
@@ -497,6 +511,17 @@ def process_command(command):
         "memory status"
     ]:
         check_memory_usage()
+
+        # DISK SPACE
+    elif command in [
+        "disk space",
+        "check disk space",
+        "storage status",
+        "check storage",
+        "check c drive",
+        "c drive space"
+    ]:
+        check_disk_space()
 
     # UNKNOWN COMMAND
     # SYSTEM VOLUME CONTROL
