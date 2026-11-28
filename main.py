@@ -264,7 +264,11 @@ def take_screenshot():
         print("Screenshot error:", error)
         speak("Sorry, I couldn't take the screenshot.")
 
+pending_power_action = None
+
 def process_command(command):
+
+    global pending_power_action
 
     command = command.lower().strip()
     command = command.replace("-", " ")
@@ -306,6 +310,44 @@ def process_command(command):
     command = command.replace("hu r u", "how are you")
     command = command.replace("how r u", "how are you")
 
+
+    # SHUTDOWN / RESTART CONFIRMATION
+    if pending_power_action is not None:
+        if command in ["yes", "yes please", "confirm", "do it"]:
+            if pending_power_action == "shutdown":
+                speak("Confirmed. Your computer will shut down in 30 seconds.")
+                subprocess.run(["shutdown", "/s", "/t", "30"])
+            elif pending_power_action == "restart":
+                speak("Confirmed. Your computer will restart in 30 seconds.")
+                subprocess.run(["shutdown", "/r", "/t", "30"])
+
+            pending_power_action = None
+            return True
+
+        elif command in ["no", "no thanks", "cancel", "cancel it"]:
+            speak("Cancelled. Nothing will happen.")
+            pending_power_action = None
+            return True
+
+        else:
+            speak("Please say yes to confirm, or no to cancel.")
+            return True
+
+    # POWER COMMANDS
+    elif command in ["shut down computer", "shutdown computer", "shut down pc", "shutdown pc"]:
+        pending_power_action = "shutdown"
+        speak("Are you sure you want me to shut down your computer? Say yes to confirm, or no to cancel.")
+
+    elif command in ["restart computer", "restart pc", "reboot computer", "reboot pc"]:
+        pending_power_action = "restart"
+        speak("Are you sure you want me to restart your computer? Say yes to confirm, or no to cancel.")
+
+    elif command in ["cancel shutdown", "abort shutdown"]:
+        subprocess.run(["shutdown", "/a"])
+        pending_power_action = None
+        speak("I attempted to cancel any scheduled shutdown.")
+
+        
     # GREETINGS
 
 
