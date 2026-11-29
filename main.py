@@ -187,6 +187,44 @@ def check_running_apps():
         speak("Sorry, I couldn't retrieve the running processes.")
 
 
+# FIND AN APP BEFORE CLOSING IT
+def request_close_app(app_name):
+    global pending_close_process
+
+    app_processes = {
+        "notepad": ["notepad.exe"],
+        "calculator": ["calculator.exe", "calc.exe"],
+        "vscode": ["code.exe"],
+        "chrome": ["chrome.exe"],
+        "edge": ["msedge.exe"],
+        "firefox": ["firefox.exe"]
+    }
+
+    app_name = app_name.lower().strip()
+
+    if app_name not in app_processes:
+        speak("I don't know how to close that app yet.")
+        return
+
+    matching_processes = []
+
+    for process in psutil.process_iter(["name", "pid"]):
+        try:
+            process_name = process.info["name"]
+
+            if process_name and process_name.lower() in app_processes[app_name]:
+                matching_processes.append(process)
+
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    if not matching_processes:
+        speak(f"I couldn't find {app_name} running.")
+        return
+
+    pending_close_process = matching_processes[0].pid
+    speak(f"I found {app_name}. Are you sure you want me to close it? Say yes please to confirm, or say no thanks or cancel to cancel.")
+
 # INTRODUCTION
 def introduce_jarvis():
     print("=" * 45)
@@ -330,6 +368,7 @@ def take_screenshot():
         speak("Sorry, I couldn't take the screenshot.")
 
 pending_power_action = None
+pending_close_process = None
 
 def check_cpu_usage():
     cpu_usage = psutil.cpu_percent(interval=1)
@@ -357,7 +396,7 @@ def check_disk_space():
 
 def process_command(command):
 
-    global pending_power_action
+    global pending_power_action, pending_close_process
 
     command = command.lower().strip()
     command = command.replace("-", " ")
@@ -400,6 +439,35 @@ def process_command(command):
     command = command.replace("how r u", "how are you")
 
 
+    # CLOSE-APP CONFIRMATION
+    if pending_close_process is not None:
+        if command in ["yes", "yes please", "confirm", "do it"]:
+            try:
+                process = psutil.Process(pending_close_process)
+                process.terminate()
+                process.wait(timeout=5)
+                speak("The app has been closed.")
+            except psutil.NoSuchProcess:
+                speak("That app is no longer running.")
+            except psutil.AccessDenied:
+                speak("I don't have permission to close that app.")
+            except psutil.TimeoutExpired:
+                speak("The app did not close in time. I did not force it to close.")
+            finally:
+                pending_close_process = None
+
+            return True
+
+        elif command in ["no", "no thanks", "cancel", "cancel it"]:
+            pending_close_process = None
+            speak("Cancelled. I won't close the app.")
+            return True
+
+        else:
+            speak("Please say yes to confirm, or no to cancel.")
+            return True
+
+        
     # SHUTDOWN / RESTART CONFIRMATION
     if pending_power_action is not None:
         if command in ["yes", "yes please", "confirm", "do it"]:
@@ -419,22 +487,25 @@ def process_command(command):
             return True
 
         else:
-            speak("Please say yes to confirm, or no to cancel.")
+            speak("Please say yes to confirm, or say no thanks or cancel to cancel.")
             return True
 
-    # POWER COMMANDS
+      # POWER COMMANDS
     elif command in ["shut down computer", "shutdown computer", "shut down pc", "shutdown pc"]:
         pending_power_action = "shutdown"
-        speak("Are you sure you want me to shut down your computer? Say yes to confirm, or no to cancel.")
+        speak("Are you sure you want me to shut down your computer? Say yes to confirm, or say no thanks or cancel to cancel.")
+        return True
 
     elif command in ["restart computer", "restart pc", "reboot computer", "reboot pc"]:
         pending_power_action = "restart"
-        speak("Are you sure you want me to restart your computer? Say yes to confirm, or no to cancel.")
+        speak("Are you sure you want me to restart your computer? Say yes to confirm, or say no thanks or cancel to cancel.")
+        return True
 
     elif command in ["cancel shutdown", "abort shutdown"]:
         subprocess.run(["shutdown", "/a"])
         pending_power_action = None
         speak("I attempted to cancel any scheduled shutdown.")
+        return True
 
         
     # GREETINGS
@@ -594,6 +665,11 @@ def process_command(command):
     elif command in ["what's running", "what is running", "show running apps", "check running apps"]:
         check_running_apps()
 
+    elif command.startswith("close "):
+        app_name = command.replace("close ", "", 1).strip()
+        request_close_app(app_name)
+
+
     # UNKNOWN COMMAND
     # SYSTEM VOLUME CONTROL
     elif command in [
@@ -710,13 +786,19 @@ def process_command(command):
 def listen():
     recognizer = sr.Recognizer()
 
+    # Make short responses easier to detect
+    recognizer.dynamic_energy_threshold = True
+    recognizer.pause_threshold = 0.8
+    recognizer.non_speaking_duration = 0.3
+
     with sr.Microphone() as source:
         print("\nJARVIS: Listening...")
+        recognizer.adjust_for_ambient_noise(source, duration=0.5)
 
         audio = recognizer.listen(
             source,
             timeout=5,
-            phrase_time_limit=7
+            phrase_time_limit=5
         )
 
     try:
@@ -735,7 +817,6 @@ def listen():
     except sr.RequestError:
         speak("Speech service unavailable. Please check your internet.")
         return ""
-
 
 # MAIN PROGRAM
 def main():
