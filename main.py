@@ -326,9 +326,6 @@ def check_wifi_status():
     else:
         speak(f"You are connected to {network_name}, but internet access may be unavailable.")
 
-    def lock_computer():
-        speak("Locking your computer.")
-    subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"])
 
 def lock_computer():
     speak("Locking your computer.")
@@ -751,7 +748,7 @@ def process_command(command):
         "lock the screen",
         "lock the pc",
         "secure my computer",
-        "secure the pc"
+        "secure the pc",
         "bye bye pc",
         "bye bye chhammo",
     ]:
