@@ -455,7 +455,7 @@ def process_command(command):
 
             return True
 
-        elif command in ["no", "no thanks", "cancel", "cancel it"]:
+        elif command in ["no", "no thanks", "cancel", "cancel it", "no cancel it"]:
             pending_close_process = None
             speak("Cancelled. I won't close the app.")
             return True
@@ -478,7 +478,7 @@ def process_command(command):
             pending_power_action = None
             return True
 
-        elif command in ["no", "no thanks", "cancel", "cancel it"]:
+        elif command in ["no", "no thanks", "cancel", "cancel it", "no cancel it"]:
             speak("Cancelled. Nothing will happen.")
             pending_power_action = None
             return True
@@ -486,7 +486,6 @@ def process_command(command):
         else:
             speak("Please say yes to confirm, or say no thanks or cancel to cancel.")
             return True
-
       # POWER COMMANDS
     elif command in ["shut down computer", "shutdown computer", "shut down pc", "shutdown pc"]:
         pending_power_action = "shutdown"
