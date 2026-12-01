@@ -9,6 +9,7 @@ import subprocess
 import speech_recognition as sr
 import webbrowser
 import os
+from google import genai
 from urllib.parse import quote_plus
 import psutil
 from ctypes import cast, POINTER
@@ -391,6 +392,27 @@ def check_disk_space():
     print(f"C Drive Free: {free_gb:.1f} GB")
     print(f"Disk Usage: {disk.percent}%")
 
+def ask_gemini(question):
+    try:
+        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+
+        response = client.models.generate_content(
+    model="gemini-3.5-flash-lite",
+    contents=(
+        "You are JARVIS, a voice assistant. "
+        "Answer briefly in 2 to 4 simple sentences. "
+        "Avoid long paragraphs, headings, and bullet lists. "
+        "If the user asks for more detail, then explain further.\n\n"
+        f"User: {question}"
+    )
+)
+
+        return response.text.strip()
+
+    except Exception as error:
+        print("Gemini error:", error)
+        return "Sorry, I couldn't get an answer from my AI service right now."
+
 def process_command(command):
 
     global pending_power_action, pending_close_process
@@ -772,9 +794,10 @@ def process_command(command):
         take_screenshot()
 
 # UNKNOWN COMMAND
+   # UNKNOWN COMMAND — ASK GEMINI
     else:
-     speak("Sorry, I don't understand that command yet.")
-
+        answer = ask_gemini(command)
+    speak(answer)
     return True
 
 
@@ -786,6 +809,7 @@ def listen():
     recognizer.dynamic_energy_threshold = True
     recognizer.pause_threshold = 0.8
     recognizer.non_speaking_duration = 0.3
+    recognizer.phrase_threshold = 0.1
 
     with sr.Microphone() as source:
         print("\nJARVIS: Listening...")
