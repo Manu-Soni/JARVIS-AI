@@ -823,21 +823,24 @@ def listen():
     recognizer = sr.Recognizer()
 
     # Make short responses easier to detect
+        # Listening settings
     recognizer.dynamic_energy_threshold = True
-    recognizer.pause_threshold = 0.8
-    recognizer.non_speaking_duration = 0.3
-    recognizer.phrase_threshold = 0.1
+    recognizer.pause_threshold = 4.0
+    recognizer.non_speaking_duration = 0.8
+    recognizer.phrase_threshold = 0.3
 
     with sr.Microphone() as source:
         print("\nJARVIS: Listening...")
         recognizer.adjust_for_ambient_noise(source, duration=0.5)
 
-        audio = recognizer.listen(
-            source,
-            timeout=5,
-            phrase_time_limit=5
-        )
+        recognizer.pause_threshold = 2.5
 
+        audio = recognizer.listen(
+        source,
+        timeout=5,
+        phrase_time_limit=None
+    )   
+        print("DEBUG recording length:", round(len(audio.frame_data) / (audio.sample_rate * audio.sample_width), 2), "seconds")
     try:
         command = recognizer.recognize_google(
             audio,
@@ -884,7 +887,7 @@ def main():
                     audio = recognizer.listen(
                         source,
                         timeout=5,
-                        phrase_time_limit=7
+                        phrase_time_limit=None
                     )
 
                     command = recognizer.recognize_google(
