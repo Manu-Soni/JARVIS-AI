@@ -9,7 +9,7 @@ import subprocess
 import speech_recognition as sr
 import webbrowser
 import os
-from google import genai
+from groq import Groq
 from urllib.parse import quote_plus
 import psutil
 from ctypes import cast, POINTER
@@ -392,27 +392,34 @@ def check_disk_space():
     print(f"C Drive Free: {free_gb:.1f} GB")
     print(f"Disk Usage: {disk.percent}%")
 
-def ask_gemini(question):
+def ask_groq(question):
     try:
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        client = Groq(api_key=os.environ["GROQ_API_KEY"])
 
-        response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=(
-        "You are JARVIS, a voice assistant. "
-        "Answer briefly in 2 to 4 simple sentences. "
-        "Avoid long paragraphs, headings, and bullet lists. "
-        "If the user asks for more detail, then explain further.\n\n"
-        f"User: {question}"
-    )
-)
+        response = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are JARVIS, a voice assistant. "
+                        "Answer briefly in 2 to 4 simple sentences. "
+                        "Avoid long paragraphs, headings, and bullet lists. "
+                        "If the user asks for more detail, explain further."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": question
+                }
+            ]
+        )
 
-        return response.text.strip()
+        return response.choices[0].message.content.strip()
 
     except Exception as error:
-        print("Gemini error:", error)
+        print("Groq error:", error)
         return "Sorry, I couldn't get an answer from my AI service right now."
-
 def process_command(command):
 
     global pending_power_action, pending_close_process
@@ -641,7 +648,16 @@ def process_command(command):
         open_application("vscode")
 
     # BATTERY STATUS
-    elif command in ["battery", "battery status", "check battery", "how much battery is left"]:
+    elif command in [
+    "battery",
+    "battery status",
+    "check battery",
+    "how much battery is left",
+    "what's my battery",
+    "what is my battery",
+    "what's my battery level",
+    "what is my battery level"
+]:
         battery_status()
 
         # CPU USAGE
@@ -796,8 +812,9 @@ def process_command(command):
 # UNKNOWN COMMAND
    # UNKNOWN COMMAND — ASK GEMINI
     else:
-        answer = ask_gemini(command)
-    speak(answer)
+        answer = ask_groq(command)
+        speak(answer)
+
     return True
 
 
