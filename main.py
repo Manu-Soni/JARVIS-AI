@@ -392,6 +392,8 @@ def check_disk_space():
     print(f"C Drive Free: {free_gb:.1f} GB")
     print(f"Disk Usage: {disk.percent}%")
 
+conversation_history = []
+
 def ask_groq(question):
     try:
         client = Groq(api_key=os.environ["GROQ_API_KEY"])
@@ -407,7 +409,8 @@ def ask_groq(question):
                         "Avoid long paragraphs, headings, and bullet lists. "
                         "If the user asks for more detail, explain further."
                     )
-                },
+                }
+            ] + conversation_history + [
                 {
                     "role": "user",
                     "content": question
@@ -415,7 +418,22 @@ def ask_groq(question):
             ]
         )
 
-        return response.choices[0].message.content.strip()
+        answer = response.choices[0].message.content.strip()
+
+        conversation_history.append({
+            "role": "user",
+            "content": question
+        })
+
+        conversation_history.append({
+            "role": "assistant",
+            "content": answer
+        })
+
+        # Keep only the latest 10 messages
+        conversation_history[:] = conversation_history[-10:]
+
+        return answer
 
     except Exception as error:
         print("Groq error:", error)
