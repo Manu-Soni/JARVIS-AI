@@ -36,7 +36,15 @@ try:
     )
 
     # Validate search result URLs
+    original_result_count = len(search_results["results"])
+    print("\nDEBUG: ORIGINAL TAVILY URLS")
+
+    for result in search_results["results"]:
+        print(result["url"])
+ 
+
     verified_results = []
+    seen_urls = set()
 
     for result in search_results["results"]:
         parsed_url = urlparse(result["url"])
@@ -47,7 +55,15 @@ try:
             and not parsed_url.username
             and not parsed_url.password
         ):
-            verified_results.append(result)
+            # Normalize URL to identify duplicates
+            clean_url = (
+                parsed_url.hostname.lower()
+                + parsed_url.path.rstrip("/").lower()
+            )
+
+            if clean_url not in seen_urls:
+                seen_urls.add(clean_url)
+                verified_results.append(result)
 
     search_results["results"] = verified_results
 
@@ -69,7 +85,7 @@ try:
     print(
         f"\nJARVIS: Found {len(verified_results)} usable HTTPS sources."
     )
-
+    print(f"JARVIS: Tavily originally returned {original_result_count} results.")
     # Prepare research data
     research_data = ""
 
