@@ -1,9 +1,77 @@
-
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qsl, urlencode
 import os
+import re
 from datetime import datetime
 from tavily import TavilyClient
 from groq import Groq
+from citation_utils import validate_citations
+
+
+STOP_WORDS = {
+    "how", "what", "why", "when", "where", "who",
+    "does", "do", "is", "are", "was", "were",
+    "the", "a", "an", "and", "or", "of", "to",
+    "in", "on", "for", "by", "with", "from",
+    "does", "can", "could", "would", "should",
+    "work", "works", "about", "into", "their",
+    "they", "this", "that", "these", "those"
+}
+
+
+def calculate_relevance(query, result):
+    query_words = {
+        word for word in re.findall(r"[a-z0-9]+", query.lower())
+        if len(word) > 2 and word not in STOP_WORDS
+    }
+
+    source_text = (
+        result.get("title", "")
+        + " "
+        + result.get("content", "")
+        + " "
+        + (result.get("raw_content") or "")[:2500]
+    ).lower()
+
+    source_words = set(re.findall(r"[a-z0-9]+", source_text))
+
+    if not query_words:
+        return 0
+
+    matching_words = query_words.intersection(source_words)
+
+    return len(matching_words) / len(query_words)
+
+
+def calculate_credibility(result):
+    hostname = urlparse(result["url"]).hostname or ""
+    hostname = hostname.lower().removeprefix("www.")
+
+    # Strong institutional indicators
+    if hostname.endswith(".gov") or hostname.endswith(".gov.in"):
+        return 1.0, "Government domain"
+
+    if hostname.endswith(".edu") or hostname.endswith(".ac.in"):
+        return 0.95, "Educational institution"
+
+    # Recognized scientific and educational publishers
+    trusted_domains = {
+        "science.org": 0.95,
+        "nature.com": 0.95,
+        "sciencemag.org": 0.95,
+        "usgs.gov": 1.0,
+        "nasa.gov": 1.0,
+        "noaa.gov": 1.0,
+        "who.int": 0.95,
+        "calacademy.org": 0.90,
+        "science.org.au": 0.90,
+    }
+
+    if hostname in trusted_domains:
+        return trusted_domains[hostname], "Recognized scientific or educational publisher"
+
+    # Default: credibility has not yet been established
+    return 0.50, "Unverified publisher"
+
 
 print("J.A.R.V.I.S. WEB INTELLIGENCE")
 print("============================")
@@ -35,13 +103,26 @@ try:
         include_raw_content=True
     )
 
-    # Validate search result URLs
-    original_result_count = len(search_results["results"])
-    print("\nDEBUG: ORIGINAL TAVILY URLS")
+    print("\nDEBUG: TAVILY RESULT FIELDS")
 
     for result in search_results["results"]:
-        print(result["url"])
- 
+        print("\nAvailable fields:", list(result.keys()))
+        print("Tavily relevance score:", result.get("score"))
+
+
+    # Validate URLs and calculate source relevance
+    original_result_count = len(search_results["results"])
+
+    print("\nJARVIS SOURCE RELEVANCE ANALYSIS")
+    print("===============================")
+
+    for result in search_results["results"]:
+        relevance = calculate_relevance(query, result)
+        tavily_score = result.get("score", 0)
+
+        print(f"\nTitle: {result['title']}")
+        print(f"Tavily score: {tavily_score:.3f}")
+        print(f"Our relevance score: {relevance:.3f}")
 
     verified_results = []
     seen_urls = set()
@@ -55,17 +136,85 @@ try:
             and not parsed_url.username
             and not parsed_url.password
         ):
-            # Normalize URL to identify duplicates
-            clean_url = (
-                parsed_url.hostname.lower()
-                + parsed_url.path.rstrip("/").lower()
-            )
+            # Preserve meaningful query parameters, remove tracking parameters
+            tracking_parameters = {
+                "utm_source", "utm_medium", "utm_campaign",
+                "utm_term", "utm_content", "gclid",
+                "fbclid", "mc_cid", "mc_eid"
+            }
 
+            clean_query = urlencode(sorted(
+                (key, value)
+                for key, value in parse_qsl(parsed_url.query)
+                if key.lower() not in tracking_parameters
+            ))
+
+            clean_url = (
+                parsed_url.hostname.lower().removeprefix("www.")
+                + parsed_url.path.rstrip("/")
+                + ("?" + clean_query if clean_query else "")
+            )
             if clean_url not in seen_urls:
                 seen_urls.add(clean_url)
                 verified_results.append(result)
 
     search_results["results"] = verified_results
+
+
+    # Filter irrelevant sources
+    relevant_results = []
+
+    for result in verified_results:
+        relevance = calculate_relevance(query, result)
+
+        if relevance >= 0.40:
+            result["our_relevance_score"] = relevance
+            relevant_results.append(result)
+        else:
+            print(
+                f"\nJARVIS: Rejected irrelevant source: "
+                f"{result['title']} ({relevance:.3f})"
+            )
+
+    # Calculate credibility and combined ranking
+    for result in relevant_results:
+        credibility, credibility_reason = calculate_credibility(result)
+
+        result["credibility_score"] = credibility
+        result["credibility_reason"] = credibility_reason
+
+    # Balance relevance and source credibility
+    for result in relevant_results:
+        result["combined_score"] = (
+            result["our_relevance_score"] * 0.60
+            + result["credibility_score"] * 0.40
+        )
+
+
+    # Rank sources using combined scores
+    relevant_results.sort(
+        key=lambda result: result["combined_score"],
+        reverse=True
+    )
+
+    search_results["results"] = relevant_results
+    verified_results = relevant_results
+
+    print(
+        f"\nJARVIS: Relevance filtering retained "
+        f"{len(relevant_results)} of {original_result_count} results."
+    )
+
+    print("\nJARVIS SOURCE CREDIBILITY RANKING")
+    print("=================================")
+
+    for index, result in enumerate(relevant_results, start=1):
+        print(f"\nRank: {index}")
+        print(f"Title: {result['title']}")
+        print(f"Relevance: {result['our_relevance_score']:.3f}")
+        print(f"Credibility: {result['credibility_score']:.3f}")
+        print(f"Reason: {result['credibility_reason']}")
+        print(f"Combined score: {result['combined_score']:.3f}")
 
     # Display search results
     print("\nRAW SEARCH RESULTS")
@@ -83,7 +232,7 @@ try:
         print("Raw content length:", len(raw_content))
 
     print(
-        f"\nJARVIS: Found {len(verified_results)} usable HTTPS sources."
+        f"\nJARVIS: Found {len(verified_results)} relevant HTTPS sources."
     )
     print(f"JARVIS: Tavily originally returned {original_result_count} results.")
     # Prepare research data
@@ -203,6 +352,23 @@ try:
                     "consistent throughout the report. Never mix information "
                     "from different sources under one source number.\n\n"
 
+                    "20. CLAIM-LEVEL CITATIONS: Add an exact citation such "
+                    "as [Source 1] immediately after every factual claim. "
+                    "Use only the source number that directly supports "
+                    "that claim.\n\n"
+
+                    "21. FINAL SOURCE LIST: End the report with a section "
+                    "titled Sources. List only sources actually cited in "
+                    "the report. Preserve their exact supplied titles and URLs.\n\n"
+
+                    "22. CITATION VALIDITY: Never cite a source merely "
+                    "because it discusses a similar topic. Its supplied "
+                    "content must support the specific claim.\n\n"
+
+                    "23. NO UNSUPPORTED FORMULAS: Include mathematical "
+                    "formulas only when they are explicitly supported by "
+                    "the supplied source content. Explain when a formula "
+                    "or technical detail could not be verified.\n\n"
                     
                 )
             },
@@ -219,11 +385,48 @@ try:
         max_completion_tokens=3000
     )
 
-    # Display final report
+    # Get final report from Groq
+    report = response.choices[0].message.content
+
+    # Remove Groq-generated Sources section
+    report = re.split(
+        r"(?im)^\s*#{0,6}\s*Sources\s*$",
+        report,
+        maxsplit=1
+    )[0].rstrip()
+
+    # Validate citations using shared utility
+    report, valid_numbers, invalid_numbers = validate_citations(
+        report,
+        len(search_results["results"])
+    )
+
+    # Display warnings for invalid citations
+    for number in sorted(invalid_numbers):
+        print(
+            f"\nJARVIS WARNING: Invalid citation detected: "
+            f"Source {number}"
+        )
+
+        
+    # Display report exactly once
     print("\nJARVIS RESEARCH REPORT")
     print("======================\n")
+    print(report)
 
-    print(response.choices[0].message.content)
+    # Generate exact source list
+    print("\nSOURCES")
+    print("=======")
+
+    for number in sorted(valid_numbers):
+        source = search_results["results"][number - 1]
+
+        print(f"\nSource {number}: {source['title']}")
+        print(f"URL: {source['url']}")
+
+    if not valid_numbers:
+        print("No valid sources were cited.")
+
 
 except Exception as error:
     print("\nJARVIS ERROR:", error)
