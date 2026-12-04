@@ -14,6 +14,10 @@ from urllib.parse import quote_plus
 import psutil
 from ctypes import cast, POINTER
 from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+import pyaudio
+import numpy as np
+import wave
+import io
 
 
 
@@ -438,6 +442,8 @@ def ask_groq(question):
     except Exception as error:
         print("Groq error:", error)
         return "Sorry, I couldn't get an answer from my AI service right now."
+
+    
 def process_command(command):
 
     global pending_power_action, pending_close_process
@@ -579,7 +585,15 @@ def process_command(command):
         speak("My name is JARVIS!")
 
     # TIME
-    elif command in ["time", "what time is it", "tell me the time"]:
+    elif command in [
+        "time",
+        "what time is it",
+        "tell me the time",
+        "what is the current time",
+        "current time",
+        "tell me the current time",
+        "is the current time"
+    ]:
         current_time = datetime.now().strftime("%I:%M %p")
         speak(f"The current time is {current_time}.")
 
@@ -684,7 +698,9 @@ def process_command(command):
         "check cpu",
         "check cpu usage",
         "cpu status",
-        "how much cpu is being used"
+        "how much cpu is being used",
+        "let me check my cpu usage",
+        "what is my cpu usage"
     ]:
         check_cpu_usage()
 
@@ -696,7 +712,10 @@ def process_command(command):
         "ram usage",
         "check ram",
         "check ram usage",
-        "memory status"
+        "memory status",
+        "check my ram usage",
+        "let me check my ram usage",
+        "what is my ram usage"
     ]:
         check_memory_usage()
 
@@ -788,6 +807,8 @@ def process_command(command):
         "are we connected to wi fi",
         "internet status",
         "mi connected to wi fi",
+        "what is my internet status",
+        "check my internet status"
     ]:
         check_wifi_status()
 
@@ -838,98 +859,137 @@ def process_command(command):
 
 # VOICE RECOGNITION
 def listen():
-    recognizer = sr.Recognizer()
+    FORMAT = pyaudio.paInt16
+    CHANNELS = 1
+    RATE = 44100
+    CHUNK = 1024
 
-    # Make short responses easier to detect
-        # Listening settings
-    recognizer.dynamic_energy_threshold = True
-    recognizer.pause_threshold = 4.0
-    recognizer.non_speaking_duration = 0.8
-    recognizer.phrase_threshold = 0.3
+    SILENCE_LIMIT = 2.0
+    MAX_RECORD_SECONDS = 30
+    SPEECH_THRESHOLD = 150
+    DEVICE_INDEX = 1
 
-    with sr.Microphone() as source:
-        print("\nJARVIS: Listening...")
-        recognizer.adjust_for_ambient_noise(source, duration=0.5)
+    audio = pyaudio.PyAudio()
+    stream = None
+    frames = []
 
-        recognizer.pause_threshold = 2.5
-
-        audio = recognizer.listen(
-        source,
-        timeout=5,
-        phrase_time_limit=None
-    )   
-        print("DEBUG recording length:", round(len(audio.frame_data) / (audio.sample_rate * audio.sample_width), 2), "seconds")
     try:
-        command = recognizer.recognize_google(
-            audio,
-            language="en-IN"
+        stream = audio.open(
+            format=FORMAT,
+            channels=CHANNELS,
+            rate=RATE,
+            input=True,
+            input_device_index=DEVICE_INDEX,
+            frames_per_buffer=CHUNK
         )
 
+        print("\nJARVIS: Listening...")
+
+        speech_started = False
+        silence_duration = 0
+        recorded_duration = 0
+
+        while recorded_duration < MAX_RECORD_SECONDS:
+            data = stream.read(
+                CHUNK,
+                exception_on_overflow=False
+            )
+
+            audio_data = np.frombuffer(data, dtype=np.int16)
+            volume = np.sqrt(
+                np.mean(audio_data.astype(float) ** 2)
+            )
+
+            if volume > SPEECH_THRESHOLD:
+                speech_started = True
+                silence_duration = 0
+                frames.append(data)
+
+            elif speech_started:
+                frames.append(data)
+                silence_duration += CHUNK / RATE
+
+            if speech_started:
+                recorded_duration += CHUNK / RATE
+
+                if silence_duration >= SILENCE_LIMIT:
+                    break
+
+    except Exception as error:
+        print("JARVIS: Recording error:", error)
+        speak("There is a problem recording your voice.")
+        return ""
+
+    finally:
+        if stream is not None:
+            stream.stop_stream()
+            stream.close()
+
+        audio.terminate()
+
+    if not speech_started:
+        print("JARVIS: No speech detected.")
+        return ""
+
+    print("JARVIS: Recording completed. Processing...")
+
+    try:
+        wav_buffer = io.BytesIO()
+
+        with wave.open(wav_buffer, "wb") as wav_file:
+            wav_file.setnchannels(CHANNELS)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(RATE)
+            wav_file.writeframes(b"".join(frames))
+
+        wav_buffer.seek(0)
+        wav_buffer.name = "recording.wav"
+
+        client = Groq(
+            api_key=os.environ["GROQ_API_KEY"]
+        )
+
+        result = client.audio.transcriptions.create(
+            file=("recording.wav", wav_buffer.read(), "audio/wav"),
+            model="whisper-large-v3",
+            language="en",
+            response_format="json",
+            temperature=0.0
+        )
+
+        command = result.text.strip()
+
         print("YOU:", command)
-        return command.lower().strip()
 
-    except sr.UnknownValueError:
-        speak("Sorry, I couldn't understand. Please repeat.")
+        return command.lower()
+
+    except Exception as error:
+        print("JARVIS: Whisper transcription error:", error)
+        speak("Sorry, I couldn't process your voice. Please try again.")
         return ""
-
-    except sr.RequestError:
-        speak("Speech service unavailable. Please check your internet.")
-        return ""
-
 # MAIN PROGRAM
 def main():
 
     introduce_jarvis()
 
-    recognizer = sr.Recognizer()
+    speak("Whisper voice engine is starting.")
 
-    try:
-        with sr.Microphone() as source:
+    running = True
 
-            speak("Please wait. Calibrating microphone.")
+    while running:
 
-            recognizer.adjust_for_ambient_noise(
-                source,
-                duration=1
-            )
+        print("\nJARVIS: Say a command...")
 
-            speak("Microphone ready. You can speak now.")
+        command = listen()
 
-            running = True
+        if command:
+            running = process_command(command)
 
-            while running:
-
-                print("\nJARVIS: Say a command...")
-
-                try:
-                    audio = recognizer.listen(
-                        source,
-                        timeout=5,
-                        phrase_time_limit=None
-                    )
-
-                    command = recognizer.recognize_google(
-                        audio,
-                        language="en-IN"
-                    )
-
-                    print("YOU:", command)
-
-                    running = process_command(command)
-
-                except sr.WaitTimeoutError:
-                    print("JARVIS: No speech detected. Listening again...")
-
-                except sr.UnknownValueError:
-                    speak("Sorry, I couldn't understand. Please repeat.")
-
-                except sr.RequestError:
-                    speak("Speech service unavailable. Check your internet.")
-
-    except OSError as error:
-        print("JARVIS: Microphone or audio device problem:", error)
-        speak("There is a problem accessing the microphone.")
+        else:
+            print("JARVIS: Waiting for your next command...")
 
 
 if __name__ == "__main__":
     main()
+
+
