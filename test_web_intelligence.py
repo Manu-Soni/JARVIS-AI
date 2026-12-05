@@ -44,34 +44,55 @@ def calculate_relevance(query, result):
 
 
 def calculate_credibility(result):
-    hostname = urlparse(result["url"]).hostname or ""
-    hostname = hostname.lower().removeprefix("www.")
+    url = result.get("url", "")
 
-    # Strong institutional indicators
-    if hostname.endswith(".gov") or hostname.endswith(".gov.in"):
-        return 1.0, "Government domain"
+    try:
+        hostname = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    except (ValueError, AttributeError):
+        return 0.0, "Invalid source URL"
 
-    if hostname.endswith(".edu") or hostname.endswith(".ac.in"):
+    if not hostname:
+        return 0.0, "Invalid source URL"
+
+    # Government institutions
+    if hostname.endswith((".gov", ".gov.in")):
+        return 1.0, "Government institution"
+
+    # Educational institutions
+    if hostname.endswith((".edu", ".ac.in", ".edu.in", ".ac.uk")):
         return 0.95, "Educational institution"
 
-    # Recognized scientific and educational publishers
+    # Recognized scientific and research publishers
     trusted_domains = {
-        "science.org": 0.95,
-        "nature.com": 0.95,
-        "sciencemag.org": 0.95,
-        "usgs.gov": 1.0,
-        "nasa.gov": 1.0,
-        "noaa.gov": 1.0,
-        "who.int": 0.95,
-        "calacademy.org": 0.90,
-        "science.org.au": 0.90,
+        "nature.com": (0.98, "Scientific publisher"),
+        "science.org": (0.98, "Scientific publisher"),
+        "sciencemag.org": (0.98, "Scientific publisher"),
+        "ieee.org": (0.95, "Technical research organization"),
+        "acm.org": (0.95, "Technical research organization"),
+        "who.int": (0.98, "International health organization"),
+        "oecd.org": (0.95, "International research organization"),
+        "unesco.org": (0.95, "International research organization"),
+        "britannica.com": (0.90, "Established reference publisher"),
+        "ourworldindata.org": (0.95, "Research and data publisher"),
+        "arxiv.org": (0.85, "Scientific preprint repository"),
+        "nist.gov": (1.0, "Government research institution"),
+        "nasa.gov": (1.0, "Government research institution"),
+        "usgs.gov": (1.0, "Government research institution"),
+        "noaa.gov": (1.0, "Government research institution"),
+        "ibm.com": (0.90, "Established technology publisher"),
+        "microsoft.com": (0.90, "Established technology publisher"),
+        "cloud.google.com": (0.90, "Official technical documentation"),
+        "docs.python.org": (0.95, "Official technical documentation"),
+        "scikit-learn.org": (0.95, "Official technical documentation"),
+        "pytorch.org": (0.95, "Official technical documentation"),
+        "tensorflow.org": (0.95, "Official technical documentation"),
     }
 
-    if hostname in trusted_domains:
-        return trusted_domains[hostname], "Recognized scientific or educational publisher"
+    for domain, (score, reason) in trusted_domains.items():
+        if hostname == domain or hostname.endswith("." + domain):
+            return score, reason
 
-    # Default: credibility has not yet been established
-    return 0.50, "Unverified publisher"
+    return 0.50, "Publisher not independently verified"
 
 
 print("J.A.R.V.I.S. WEB INTELLIGENCE")
@@ -413,21 +434,53 @@ try:
         source_contents
     )
 
-    # Display semantic verification results
     print("\nSEMANTIC VERIFICATION RESULTS")
     print("=============================")
+
+    verification_counts = {
+        "SUPPORTED": 0,
+        "PARTIALLY_SUPPORTED": 0,
+        "UNSUPPORTED": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+    }
+
+    verification_warnings = []
 
     if not verification_results:
         print("No cited claims were available for verification.")
 
     for item in verification_results:
-
         verification = item["verification"]
+        verdict = verification["verdict"]
+
+        verification_counts[verdict] = (
+            verification_counts.get(verdict, 0) + 1
+        )
 
         print(f"\nClaim: {item['claim']}")
         print(f"Source: {item['source_number']}")
-        print(f"Verdict: {verification['verdict']}")
+        print(f"Verdict: {verdict}")
         print(f"Explanation: {verification['explanation']}")
+
+        if verdict != "SUPPORTED":
+            verification_warnings.append(
+                f"- {verdict}: {item['claim']} "
+                f"(Source {item['source_number']})"
+            )
+
+    print("\nVERIFICATION SUMMARY")
+    print("====================")
+
+    for verdict, count in verification_counts.items():
+        print(f"{verdict}: {count}")
+
+    if verification_warnings:
+        report += (
+            "\n\n## Semantic Verification Warnings\n\n"
+            "The following claims could not be fully verified "
+            "against their cited sources:\n\n"
+            + "\n".join(verification_warnings)
+        )
 
     # Display warnings for invalid citations
     for number in sorted(invalid_numbers):
@@ -436,7 +489,6 @@ try:
             f"Source {number}"
         )
 
-        
     # Display report exactly once
     print("\nJARVIS RESEARCH REPORT")
     print("======================\n")
@@ -454,7 +506,6 @@ try:
 
     if not valid_numbers:
         print("No valid sources were cited.")
-
 
 except Exception as error:
     print("\nJARVIS ERROR:", error)
