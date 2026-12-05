@@ -155,35 +155,53 @@ def extract_cited_claims(report):
     if not isinstance(report, str) or not report.strip():
         return []
 
-    pattern = re.compile(
-        r"(?P<claim>[^.!?\n]+?[.!?])\s*"
-        r"(?P<citations>(?:(?:\[|【)\s*Source\s*\d+\s*(?:\]|】)\s*)+)",
+    extracted_claims = []
+    citation_pattern = re.compile(
+        r"[\[【]\s*Source\s*(\d+)\s*[\]】]",
         re.IGNORECASE
     )
 
-    extracted_claims = []
+    for line in report.splitlines():
 
-    for match in pattern.finditer(report):
+        line = line.strip()
 
-        claim = match.group("claim").strip()
+        if not line or line.startswith("#"):
+            continue
 
-        source_numbers = [
-            int(number)
-            for number in re.findall(
-                r"[\[【]\s*Source\s*(\d+)\s*[\]】]",
-                match.group("citations"),
-                re.IGNORECASE
-            )
-        ]
+        if re.fullmatch(r"\|?[\s:|-]+\|?", line):
+            continue
 
-        if claim and source_numbers:
+        parts = [line]
 
-            extracted_claims.append({
-                "claim": claim,
-                "source_numbers": list(dict.fromkeys(source_numbers))
-            })
+        if "|" in line:
+            parts = [
+                cell.strip()
+                for cell in line.split("|")
+                if cell.strip()
+            ]
+
+        for part in parts:
+
+            citations = citation_pattern.findall(part)
+
+            if not citations:
+                continue
+
+            claim = citation_pattern.sub("", part).strip()
+            claim = re.sub(r"^\s*[-*+]\s*", "", claim)
+            claim = re.sub(r"^\s*\d+[.)]\s*", "", claim)
+            claim = claim.strip(" \t|:;,-")
+
+            if claim:
+                extracted_claims.append({
+                    "claim": claim,
+                    "source_numbers": list(
+                        dict.fromkeys(map(int, citations))
+                    )
+                })
 
     return extracted_claims
+
 
 
 # ==========================================
