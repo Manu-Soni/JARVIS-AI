@@ -5,6 +5,7 @@ from datetime import datetime
 from tavily import TavilyClient
 from groq import Groq
 from citation_utils import validate_citations
+from semantic_verification import verify_cited_claims
 
 
 STOP_WORDS = {
@@ -237,6 +238,7 @@ try:
     print(f"JARVIS: Tavily originally returned {original_result_count} results.")
     # Prepare research data
     research_data = ""
+    source_contents = []
 
     for index, result in enumerate(
         search_results["results"], start=1
@@ -245,6 +247,8 @@ try:
             result.get("raw_content")
             or result.get("content", "")
         )[:2500]
+
+        source_contents.append(content)
 
         research_data += (
             f"\nSource {index}\n"
@@ -400,6 +404,30 @@ try:
         report,
         len(search_results["results"])
     )
+
+    # Semantically verify cited claims
+    print("\nJARVIS: Verifying cited claims...")
+
+    verification_results = verify_cited_claims(
+        report,
+        source_contents
+    )
+
+    # Display semantic verification results
+    print("\nSEMANTIC VERIFICATION RESULTS")
+    print("=============================")
+
+    if not verification_results:
+        print("No cited claims were available for verification.")
+
+    for item in verification_results:
+
+        verification = item["verification"]
+
+        print(f"\nClaim: {item['claim']}")
+        print(f"Source: {item['source_number']}")
+        print(f"Verdict: {verification['verdict']}")
+        print(f"Explanation: {verification['explanation']}")
 
     # Display warnings for invalid citations
     for number in sorted(invalid_numbers):

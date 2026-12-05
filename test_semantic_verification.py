@@ -1,5 +1,8 @@
 
 import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+import semantic_verification
 
 from semantic_verification import (
     validate_verification_response,
@@ -281,10 +284,114 @@ def run_cited_claim_tests():
 # MAIN TEST RUNNER
 # ==========================================
 
+
+
+# ==========================================
+# BATCH VERIFICATION TESTS
+# ==========================================
+
+def run_batch_verification_tests():
+
+    print("\nBATCH VERIFICATION TESTS")
+    print("========================")
+
+    pairs = [
+        {"claim": "Earth orbits the Sun.", "source": "Earth orbits the Sun."},
+        {"claim": "Water contains oxygen.", "source": "Water contains hydrogen and oxygen."}
+    ]
+
+    valid_data = {
+        "results": [
+            {"index": 0, "verdict": "SUPPORTED", "explanation": "Supported.", "evidence": "Earth orbits the Sun."},
+            {"index": 1, "verdict": "SUPPORTED", "explanation": "Supported.", "evidence": "Water contains oxygen."}
+        ]
+    }
+
+    def make_response(content):
+        return SimpleNamespace(
+            choices=[SimpleNamespace(
+                message=SimpleNamespace(content=content)
+            )]
+        )
+
+    passed = 0
+
+    # TEST 1: One API request handles multiple claims
+    client = MagicMock()
+    client.chat.completions.create.return_value = make_response(
+        json.dumps(valid_data)
+    )
+
+    with patch.object(
+        semantic_verification,
+        "get_groq_client",
+        return_value=client
+    ):
+        results = semantic_verification.verify_claims_batch(pairs)
+
+    test_passed = (
+        len(results) == 2
+        and all(item["verdict"] == "SUPPORTED" for item in results)
+        and client.chat.completions.create.call_count == 1
+    )
+
+    print("Test 1 - Single API request:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    # TEST 2: Missing result gets a safe fallback
+    missing_data = {"results": [valid_data["results"][0]]}
+    client = MagicMock()
+    client.chat.completions.create.return_value = make_response(
+        json.dumps(missing_data)
+    )
+
+    with patch.object(
+        semantic_verification,
+        "get_groq_client",
+        return_value=client
+    ):
+        results = semantic_verification.verify_claims_batch(pairs)
+
+    test_passed = (
+        len(results) == 2
+        and results[0]["verdict"] == "SUPPORTED"
+        and results[1]["verdict"] == "INSUFFICIENT_EVIDENCE"
+    )
+
+    print("Test 2 - Missing result fallback:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    # TEST 3: Invalid JSON gets a safe fallback
+    client = MagicMock()
+    client.chat.completions.create.return_value = make_response("invalid JSON")
+
+    with patch.object(
+        semantic_verification,
+        "get_groq_client",
+        return_value=client
+    ):
+        results = semantic_verification.verify_claims_batch(pairs)
+
+    test_passed = (
+        len(results) == 2
+        and all(
+            item["verdict"] == "INSUFFICIENT_EVIDENCE"
+            for item in results
+        )
+    )
+
+    print("Test 3 - Invalid response fallback:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    print(f"\nBATCH TEST RESULTS: {passed}/3 tests passed.")
+    return passed == 3
+
+
 if __name__ == "__main__":
 
     run_validation_tests()
     run_cited_claim_tests()
+    run_batch_verification_tests()
 
     # Optional live Groq API test:
     # run_live_verification_test()
