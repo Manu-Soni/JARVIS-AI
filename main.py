@@ -17,6 +17,7 @@ from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 import pyaudio
 import numpy as np
 import wave
+import json
 import io
 
 
@@ -396,7 +397,46 @@ def check_disk_space():
     print(f"C Drive Free: {free_gb:.1f} GB")
     print(f"Disk Usage: {disk.percent}%")
 
-conversation_history = []
+
+MEMORY_FILE = "jarvis_memory.json"
+MAX_HISTORY_MESSAGES = 10
+
+def load_conversation_history():
+    try:
+        if os.path.exists(MEMORY_FILE):
+            with open(MEMORY_FILE, "r", encoding="utf-8") as file:
+                history = json.load(file)
+
+            if isinstance(history, list):
+                return [
+                    message for message in history
+                    if isinstance(message, dict)
+                    and message.get("role") in ("user", "assistant")
+                    and isinstance(message.get("content"), str)
+                ][-MAX_HISTORY_MESSAGES:]
+
+    except (json.JSONDecodeError, OSError) as error:
+        print("Memory loading error:", error)
+
+    return []
+
+
+conversation_history = load_conversation_history()
+
+
+def save_conversation_history():
+    try:
+        with open(MEMORY_FILE, "w", encoding="utf-8") as file:
+            json.dump(
+                conversation_history,
+                file,
+                indent=4,
+                ensure_ascii=False
+            )
+
+    except OSError as error:
+        print("Memory saving error:", error)
+
 
 def ask_groq(question):
     try:
@@ -408,10 +448,13 @@ def ask_groq(question):
                 {
                     "role": "system",
                     "content": (
-                        "You are JARVIS, a voice assistant. "
-                        "Answer briefly in 2 to 4 simple sentences. "
-                        "Avoid long paragraphs, headings, and bullet lists. "
-                        "If the user asks for more detail, explain further."
+                        "You are JARVIS, an intelligent personal AI assistant. "
+                        "Be natural, helpful, confident, and conversational. "
+                        "Understand follow-up questions using conversation history. "
+                        "Answer briefly in 2 to 4 simple sentences by default. "
+                        "Avoid unnecessary headings and long paragraphs. "
+                        "Give more detail when requested. "
+                        "Never claim to perform an action unless it was actually performed."
                     )
                 }
             ] + conversation_history + [
@@ -422,20 +465,27 @@ def ask_groq(question):
             ]
         )
 
-        answer = response.choices[0].message.content.strip()
+        answer = response.choices[0].message.content
 
-        conversation_history.append({
-            "role": "user",
-            "content": question
-        })
+        if not answer:
+            return "I couldn't generate a response. Please try again."
 
-        conversation_history.append({
-            "role": "assistant",
-            "content": answer
-        })
+        answer = answer.strip()
 
-        # Keep only the latest 10 messages
-        conversation_history[:] = conversation_history[-10:]
+        conversation_history.extend([
+            {
+                "role": "user",
+                "content": question
+            },
+            {
+                "role": "assistant",
+                "content": answer
+            }
+        ])
+
+        conversation_history[:] = conversation_history[-MAX_HISTORY_MESSAGES:]
+
+        save_conversation_history()
 
         return answer
 
@@ -443,7 +493,8 @@ def ask_groq(question):
         print("Groq error:", error)
         return "Sorry, I couldn't get an answer from my AI service right now."
 
-    
+
+
 def process_command(command):
 
     global pending_power_action, pending_close_process
@@ -865,8 +916,9 @@ def listen():
     CHUNK = 1024
 
     SILENCE_LIMIT = 2.0
+    NO_SPEECH_LIMIT = 5.0
     MAX_RECORD_SECONDS = 30
-    SPEECH_THRESHOLD = 150
+    SPEECH_THRESHOLD = 500
     DEVICE_INDEX = 1
 
     audio = pyaudio.PyAudio()
@@ -888,6 +940,8 @@ def listen():
         speech_started = False
         silence_duration = 0
         recorded_duration = 0
+        no_speech_duration = 0
+        
 
         while recorded_duration < MAX_RECORD_SECONDS:
             data = stream.read(
@@ -908,6 +962,12 @@ def listen():
             elif speech_started:
                 frames.append(data)
                 silence_duration += CHUNK / RATE
+
+            else:
+                no_speech_duration += CHUNK / RATE
+
+            if not speech_started and no_speech_duration >= NO_SPEECH_LIMIT:
+                break
 
             if speech_started:
                 recorded_duration += CHUNK / RATE
