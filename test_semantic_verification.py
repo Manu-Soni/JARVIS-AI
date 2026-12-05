@@ -3,9 +3,9 @@ import json
 
 from semantic_verification import (
     validate_verification_response,
-    verify_claim
+    verify_claim,
+    verify_cited_claims
 )
-
 
 # ==========================================
 # AUTOMATED RESPONSE VALIDATION TESTS
@@ -167,6 +167,116 @@ def run_live_verification_test():
     print("Evidence:", result["evidence"])
 
 
+
+
+# ==========================================
+# CITED CLAIM INTEGRATION TESTS
+# ==========================================
+
+def run_cited_claim_tests():
+
+    print("\nJ.A.R.V.I.S. CITED CLAIM TESTS")
+    print("==============================")
+
+    passed = 0
+    total = 4
+
+    # Fake verifier: no Groq API calls
+    calls = []
+
+    def fake_verifier(claim, source):
+        calls.append((claim, source))
+
+        return {
+            "verdict": "SUPPORTED",
+            "explanation": "Matched source successfully.",
+            "evidence": source
+        }
+
+    # TEST 1: One claim citing multiple sources
+    report = "The Earth orbits the Sun. [Source 1] [Source 2]"
+    sources = ["Source one content", "Source two content"]
+
+    results = verify_cited_claims(
+        report, sources, fake_verifier
+    )
+
+    test_passed = (
+        len(results) == 2
+        and results[0]["source_number"] == 1
+        and results[1]["source_number"] == 2
+    )
+
+    print("Test 1 - Multiple sources:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    # TEST 2: Multiple claims with different citations
+    calls.clear()
+
+    report = (
+        "The Earth orbits the Sun. [Source 1]\n"
+        "Water contains hydrogen and oxygen. [Source 2]"
+    )
+
+    results = verify_cited_claims(
+        report, sources, fake_verifier
+    )
+
+    test_passed = (
+        len(results) == 2
+        and results[0]["source_number"] == 1
+        and results[1]["source_number"] == 2
+        and len(calls) == 2
+    )
+
+    print("Test 2 - Multiple claims:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    # TEST 3: Invalid source number
+    calls.clear()
+
+    report = "The Moon orbits Earth. [Source 5]"
+
+    results = verify_cited_claims(
+        report, sources, fake_verifier
+    )
+
+    test_passed = (
+        len(results) == 1
+        and results[0]["source_number"] == 5
+        and results[0]["verification"]["verdict"]
+        == "INSUFFICIENT_EVIDENCE"
+        and len(calls) == 0
+    )
+
+    print("Test 3 - Invalid source:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    # TEST 4: Report without citations
+    calls.clear()
+
+    report = "The Earth orbits the Sun."
+
+    results = verify_cited_claims(
+        report, sources, fake_verifier
+    )
+
+    test_passed = (
+        results == []
+        and len(calls) == 0
+    )
+
+    print("Test 4 - No citations:", "PASS" if test_passed else "FAIL")
+    passed += test_passed
+
+    print("\nCITED CLAIM TEST RESULTS")
+    print("========================")
+    print(f"RESULT: {passed}/{total} tests passed.")
+
+    return passed == total
+
+
+
 # ==========================================
 # MAIN TEST RUNNER
 # ==========================================
@@ -174,8 +284,11 @@ def run_live_verification_test():
 if __name__ == "__main__":
 
     run_validation_tests()
+    run_cited_claim_tests()
 
+    # Optional live Groq API test:
+    # run_live_verification_test()
     # Uncomment the next line when you want
     # to perform a live Groq API verification.
 
-    run_live_verification_test()
+    #run_live_verification_test()

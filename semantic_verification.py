@@ -1,5 +1,6 @@
 
 import os
+import re
 import json
 from groq import Groq
 
@@ -140,3 +141,104 @@ Verify this claim using only the supplied source.
             "explanation": f"Verification could not be completed: {error}",
             "evidence": ""
         }
+
+
+
+
+
+# ==========================================
+# CITED CLAIM EXTRACTION
+# ==========================================
+
+def extract_cited_claims(report):
+
+    if not isinstance(report, str) or not report.strip():
+        return []
+
+    pattern = re.compile(
+        r"(?P<claim>[^.!?\n]+?[.!?])\s*"
+        r"(?P<citations>(?:(?:\[|【)\s*Source\s*\d+\s*(?:\]|】)\s*)+)",
+        re.IGNORECASE
+    )
+
+    extracted_claims = []
+
+    for match in pattern.finditer(report):
+
+        claim = match.group("claim").strip()
+
+        source_numbers = [
+            int(number)
+            for number in re.findall(
+                r"[\[【]\s*Source\s*(\d+)\s*[\]】]",
+                match.group("citations"),
+                re.IGNORECASE
+            )
+        ]
+
+        if claim and source_numbers:
+
+            extracted_claims.append({
+                "claim": claim,
+                "source_numbers": list(dict.fromkeys(source_numbers))
+            })
+
+    return extracted_claims
+
+
+# ==========================================
+# VERIFY CITED CLAIMS
+# ==========================================
+
+# ==========================================
+# VERIFY CITED CLAIMS
+# ==========================================
+
+def verify_cited_claims(report, source_contents, verifier=None):
+
+    if verifier is None:
+        verifier = verify_claim
+
+    extracted_claims = extract_cited_claims(report)
+
+    verification_results = []
+
+    if not isinstance(source_contents, list):
+        return verification_results
+
+    for item in extracted_claims:
+
+        for source_number in item["source_numbers"]:
+
+            source_index = source_number - 1
+
+            # Handle invalid source references
+            if not 0 <= source_index < len(source_contents):
+
+                verification_results.append({
+                    "claim": item["claim"],
+                    "source_number": source_number,
+                    "verification": {
+                        "verdict": "INSUFFICIENT_EVIDENCE",
+                        "explanation": (
+                            f"Source {source_number} does not exist "
+                            "in the supplied source list."
+                        ),
+                        "evidence": ""
+                    }
+                })
+
+                continue
+
+            result = verifier(
+                item["claim"],
+                source_contents[source_index]
+            )
+
+            verification_results.append({
+                "claim": item["claim"],
+                "source_number": source_number,
+                "verification": result
+            })
+
+    return verification_results
