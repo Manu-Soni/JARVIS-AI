@@ -6,6 +6,7 @@
 
 from datetime import datetime
 import subprocess
+from unittest import result
 import speech_recognition as sr
 import webbrowser
 import os
@@ -19,6 +20,7 @@ import numpy as np
 import wave
 import json
 import io
+from web_intelligence import research_web
 
 
 
@@ -184,7 +186,7 @@ def check_running_apps():
     print("\n----- TOP RUNNING PROCESSES -----")
 
     for name, memory_mb in top_processes:
-        print(f"{name} — {memory_mb:.1f} MB")
+        print(f"{name} â€” {memory_mb:.1f} MB")
 
     if top_processes:
         app_names = [name for name, _ in top_processes[:3]]
@@ -686,7 +688,7 @@ def process_command(command):
         return False
 
     # WEBSITE CONTROL
-    elif "google" in command:
+    elif command in ["open google", "google"]:
         speak("Opening Google.")
         open_website("https://www.google.com")
 
@@ -698,18 +700,54 @@ def process_command(command):
         speak("Opening ChatGPT.")
         open_website("https://chatgpt.com")
 
-    # GOOGLE SEARCH
-    elif command.startswith("search for ") or command.startswith("search "):
-        query = command.replace("search for ", "", 1)
-        if query == command:
-            query = command.replace("search ", "", 1)
+    elif command.startswith(("research ", "search the web for ", "look up online ")):
+        if command.startswith("research "):
+            query = command[len("research "):].strip()
+        elif command.startswith("search the web for "):
+            query = command[len("search the web for "):].strip()
+        else:
+            query = command[len("look up online "):].strip()
 
-        if query.strip():
+        if not query:
+            speak("What would you like me to research?")
+        else:
+            speak("Searching the web and checking sources. Please wait.")
+            result = research_web(query)
+
+            if result.get("error"):
+                print("JARVIS RESEARCH ERROR:", result["error"])
+                speak("I couldn't complete the research. Please try again.")
+            else:
+                print("\nJARVIS RESEARCH REPORT\n")
+                print(result.get("report", ""))
+
+                print("\nSOURCES")
+                for source in result.get("sources", []):
+                    print(f"[Source {source.get('number', '')}] {source.get('title', '')}")
+                    print(source.get('url', ''))
+
+            if "report has been withheld" in result.get("report", "").lower():
+                speak("Research finished, but I couldn't verify all claims. I've withheld the report to avoid inaccurate information.")
+            else:
+                speak("Research is complete. I've displayed the findings and source links.")
+
+                
+    # GOOGLE SEARCH
+    elif command.startswith(("search google for ", "search for ", "search ")):
+        if command.startswith("search google for "):
+            query = command[len("search google for "):].strip()
+        elif command.startswith("search for "):
+            query = command[len("search for "):].strip()
+        else:
+            query = command[len("search "):].strip()
+
+        if query:
             speak(f"Searching Google for {query}")
             search_url = "https://www.google.com/search?q=" + quote_plus(query)
             open_website(search_url)
         else:
             speak("What would you like me to search for?")
+
 
     # APPLICATION CONTROL
     elif command in ["open notepad", "start notepad", "launch notepad"]:
@@ -900,7 +938,7 @@ def process_command(command):
         take_screenshot()
 
 # UNKNOWN COMMAND
-   # UNKNOWN COMMAND — ASK GEMINI
+   # UNKNOWN COMMAND â€” ASK GEMINI
     else:
         answer = ask_groq(command)
         speak(answer)
@@ -1051,5 +1089,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
